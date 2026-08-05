@@ -1,6 +1,6 @@
 ---
 name: obsidian-cli
-description: Use this skill whenever the user wants to directly interact with their Obsidian vault — reading a note or daily note, writing or appending content, searching vault contents, counting or listing notes, managing tasks, moving or renaming files, finding orphaned notes or broken links. Without this skill, no way to access vault data or execute vault operations. Also trigger for vault automation, CLI scripting, or cron-based workflows involving Obsidian, managing sync history, querying Bases, restoring file versions via history, managing bookmarks, or running JavaScript against the Obsidian API.
+description: Use this skill whenever the user wants to directly interact with their Obsidian vault (the user may call it their "second brain") — reading a note or daily note, writing or appending content, searching vault contents, counting or listing notes, managing tasks, moving or renaming files, finding orphaned notes or broken links. Without this skill, no way to access vault data or execute vault operations. Also trigger for vault automation, CLI scripting, or cron-based workflows involving Obsidian, managing sync history, querying Bases, restoring file versions via history, managing bookmarks, or running JavaScript against the Obsidian API. Do NOT use for retrieval, summarization, or cross-note synthesis — use the obsidian-notes skill.
 ---
 
 # Obsidian CLI
