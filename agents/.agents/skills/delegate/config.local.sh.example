@@ -1,0 +1,13 @@
+# Copy to config.local.sh and adjust. Settings for one machine only; not synced.
+# Loaded after config.sh, so anything set here wins.
+# Run scripts/delegate.sh check afterwards to see whether the machine is ready.
+
+# Folders whose contents should not reach untrusted providers.
+PROTECTED_PATHS=(
+  "$HOME/path/to/private/folder"
+)
+
+# Uncomment to override shared settings on this machine, for example:
+# PI_EXTRA_ARGS=()                 # no pi-lens extension here
+# PI_DEFAULT_MODE="read"
+# TRUSTED_PROVIDERS="ollama"       # only this provider may work in protected paths
