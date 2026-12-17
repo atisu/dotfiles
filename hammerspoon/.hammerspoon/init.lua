@@ -6,11 +6,10 @@ hs.window.animationDuration = 0
 -- Common modifiers for window moves
 local hyper = {"cmd", "alt"}
 
--- Layout container relative to screen (centered box)
-local CONTAINER_W, CONTAINER_H = 0.8, 0.9
 -- Container sizes {w, h} cycled by cmd+alt+return and quadrant shortcuts;
 -- their heights are also cycled by cmd+alt+up.
 local CENTER_SIZES = { {0.8, 0.9}, {0.7, 0.8} }
+local CONTAINER_W, CONTAINER_H = CENTER_SIZES[1][1], CENTER_SIZES[1][2]
 local WIDTH_RATIOS ={ 1/3, 1/2, 2/3 } -- cycle order; add 1/4, 3/4, etc. as needed
 
 -- Compute a frame inside a centered container, with optional subdivision
@@ -79,15 +78,67 @@ local function frameMatches(a, b, eps)
     and approxEq(a.w, b.w, eps) and approxEq(a.h, b.h, eps)
 end
 
--- Unrecognized frames start at the first size.
+local windowContainers = {}
+
+local function containerForWindow(win)
+  local screenFrame = win:screen():frame()
+  local frame = win:frame()
+  local id = win:id()
+  local state = id and windowContainers[id]
+  if state and frameMatches(frame, state.frame, 4)
+    and frameMatches(screenFrame, state.screenFrame, 1) then
+    return state.width, state.height, true
+  end
+
+  if id then windowContainers[id] = nil end
+
+  -- Detect width and height independently, since cycleHeight/left/right
+  -- produce frames that don't correspond to any single CENTER_SIZES pair.
+  local width, height
+  local bestHeightScore = math.huge
+  -- Apps (e.g. terminals) may round their height down to whole rows.
+  local heightEps = screenFrame.h * 0.04
+  for _, size in ipairs(CENTER_SIZES) do
+    local rect = layoutFrame(screenFrame, size[1], size[2], "center")
+    if not width and (approxEq(frame.x, rect.x, 4)
+      or approxEq(frame.x + frame.w, rect.x + rect.w, 4)) then
+      width = size[1]
+    end
+    local half = rect.h / 2
+    for _, slot in ipairs({ {rect.y, rect.h}, {rect.y, half}, {rect.y + half, half} }) do
+      local dy, dh = math.abs(frame.y - slot[1]), math.abs(frame.h - slot[2])
+      if dy <= 4 and dh <= heightEps and dy + dh < bestHeightScore then
+        bestHeightScore = dy + dh
+        height = size[2]
+      end
+    end
+  end
+  return width or CONTAINER_W, height or CONTAINER_H, height ~= nil
+end
+
+local function rememberContainer(win, width, height)
+  local id = win:id()
+  if not id then return end
+  windowContainers[id] = {
+    width = width,
+    height = height,
+    frame = win:frame(),
+    screenFrame = win:screen():frame(),
+  }
+end
+
 local function cycleLayout(pos)
   local win = hs.window.focusedWindow()
   if not win then return end
 
   local screenFrame = win:screen():frame()
   local cur = win:frame()
+  local width = containerForWindow(win)
   local nextIndex = 1
 
+  for i, size in ipairs(CENTER_SIZES) do
+    if approxEq(width, size[1]) then nextIndex = i end
+  end
   for i, size in ipairs(CENTER_SIZES) do
     if frameMatches(cur, layoutFrame(screenFrame, size[1], size[2], pos), 4) then
       nextIndex = (i % #CENTER_SIZES) + 1
@@ -97,15 +148,7 @@ local function cycleLayout(pos)
 
   local size = CENTER_SIZES[nextIndex]
   win:setFrame(layoutFrame(screenFrame, size[1], size[2], pos), 0)
-end
-
-local function centeredHeightIndex(screenFrame, frame)
-  for i, size in ipairs(CENTER_SIZES) do
-    local rect = layoutFrame(screenFrame, CONTAINER_W, size[2], "center")
-    if approxEq(frame.y, rect.y, 4) and approxEq(frame.h, rect.h, 4) then
-      return i
-    end
-  end
+  rememberContainer(win, size[1], size[2])
 end
 
 local function cycleHeight()
@@ -114,17 +157,30 @@ local function cycleHeight()
 
   local screenFrame = win:screen():frame()
   local cur = win:frame()
-  local index = centeredHeightIndex(screenFrame, cur)
+  local _, height, recognized = containerForWindow(win)
+  local index
+  if recognized then
+    for i, size in ipairs(CENTER_SIZES) do
+      if approxEq(height, size[2]) then
+        index = i
+        break
+      end
+    end
+  end
   local nextIndex = index and (index % #CENTER_SIZES) + 1 or 1
-  local rect = layoutFrame(screenFrame, CONTAINER_W, CENTER_SIZES[nextIndex][2], "center")
+  local size = CENTER_SIZES[nextIndex]
+  local rect = layoutFrame(screenFrame, size[1], size[2], "center")
   win:setFrame({x = cur.x, y = rect.y, w = cur.w, h = rect.h}, 0)
+  rememberContainer(win, size[1], size[2])
 end
 
-local function containerForWindow(win)
-  local screenFrame = win:screen():frame()
-  local index = centeredHeightIndex(screenFrame, win:frame())
-  local height = index and CENTER_SIZES[index][2] or CONTAINER_H
-  return layoutFrame(screenFrame, CONTAINER_W, height, "center")
+-- The height picks the size class, so left/right use the matching container width.
+local function sizeClassForWindow(win)
+  local _, height = containerForWindow(win)
+  for _, size in ipairs(CENTER_SIZES) do
+    if approxEq(height, size[2]) then return size[1], size[2] end
+  end
+  return CONTAINER_W, CONTAINER_H
 end
 
 local function closestWidthIndex(ratio)
@@ -181,6 +237,7 @@ local function moveOrCycleWidthInRect(targetSide, rect, sequenceKey)
 
   local cur = win:frame()
   local curRatio = cur.w / rect.w
+  if sequenceKey == "container" then curRatio = math.min(curRatio, 1) end
   local curSide = sideForFrameInRect(cur, rect)
   local targetRatio = curRatio
 
@@ -191,19 +248,20 @@ local function moveOrCycleWidthInRect(targetSide, rect, sequenceKey)
   win:setFrame(frameForSideInRect(rect, targetSide, targetRatio), 0)
 end
 
+local function moveInContainer(side)
+  local win = hs.window.focusedWindow(); if not win then return end
+  local width, height = sizeClassForWindow(win)
+  moveOrCycleWidthInRect(side, layoutFrame(win:screen():frame(), width, height, "center"), "container")
+  rememberContainer(win, width, height)
+end
+
 -- Keybindings (same behaviors, less repetition)
 hs.hotkey.bind(hyper, "return", function() cycleLayout("center") end) -- centered; repeat to cycle CENTER_SIZES
 hs.hotkey.bind(hyper, "c",      function() centerWithoutResize() end) -- centered in container, keep size
 hs.hotkey.bind(hyper, "up",     cycleHeight) -- cycle centered heights, keeping width and horizontal position
 -- cmd+alt + left/right: same side cycles configured widths; opposite side keeps width
-hs.hotkey.bind(hyper, "left",   function()
-  local win = hs.window.focusedWindow(); if not win then return end
-  moveOrCycleWidthInRect("left", containerForWindow(win), "container")
-end)
-hs.hotkey.bind(hyper, "right",  function()
-  local win = hs.window.focusedWindow(); if not win then return end
-  moveOrCycleWidthInRect("right", containerForWindow(win), "container")
-end)
+hs.hotkey.bind(hyper, "left",   function() moveInContainer("left") end)
+hs.hotkey.bind(hyper, "right",  function() moveInContainer("right") end)
 hs.hotkey.bind(hyper, "a",      function() cycleLayout("tl") end) -- top-left quadrant
 hs.hotkey.bind(hyper, "s",      function() cycleLayout("tr") end) -- top-right quadrant
 hs.hotkey.bind(hyper, "z",      function() cycleLayout("bl") end) -- bottom-left quadrant
