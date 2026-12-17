@@ -8,7 +8,10 @@ local hyper = {"cmd", "alt"}
 
 -- Layout container relative to screen (centered box)
 local CONTAINER_W, CONTAINER_H = 0.8, 0.9
-local WIDTH_RATIOS = { 1/3, 1/2, 2/3 } -- cycle order; add 1/4, 3/4, etc. as needed
+-- Container sizes {w, h} cycled by cmd+alt+return and quadrant shortcuts;
+-- their heights are also cycled by cmd+alt+up.
+local CENTER_SIZES = { {0.8, 0.9}, {0.7, 0.8} }
+local WIDTH_RATIOS ={ 1/3, 1/2, 2/3 } -- cycle order; add 1/4, 3/4, etc. as needed
 
 -- Compute a frame inside a centered container, with optional subdivision
 local function layoutFrame(screenFrame, containerW, containerH, pos)
@@ -69,6 +72,59 @@ end
 local function approxEq(a, b, eps)
   eps = eps or 0.02
   return math.abs(a - b) <= eps
+end
+
+local function frameMatches(a, b, eps)
+  return approxEq(a.x, b.x, eps) and approxEq(a.y, b.y, eps)
+    and approxEq(a.w, b.w, eps) and approxEq(a.h, b.h, eps)
+end
+
+-- Unrecognized frames start at the first size.
+local function cycleLayout(pos)
+  local win = hs.window.focusedWindow()
+  if not win then return end
+
+  local screenFrame = win:screen():frame()
+  local cur = win:frame()
+  local nextIndex = 1
+
+  for i, size in ipairs(CENTER_SIZES) do
+    if frameMatches(cur, layoutFrame(screenFrame, size[1], size[2], pos), 4) then
+      nextIndex = (i % #CENTER_SIZES) + 1
+      break
+    end
+  end
+
+  local size = CENTER_SIZES[nextIndex]
+  win:setFrame(layoutFrame(screenFrame, size[1], size[2], pos), 0)
+end
+
+local function centeredHeightIndex(screenFrame, frame)
+  for i, size in ipairs(CENTER_SIZES) do
+    local rect = layoutFrame(screenFrame, CONTAINER_W, size[2], "center")
+    if approxEq(frame.y, rect.y, 4) and approxEq(frame.h, rect.h, 4) then
+      return i
+    end
+  end
+end
+
+local function cycleHeight()
+  local win = hs.window.focusedWindow()
+  if not win then return end
+
+  local screenFrame = win:screen():frame()
+  local cur = win:frame()
+  local index = centeredHeightIndex(screenFrame, cur)
+  local nextIndex = index and (index % #CENTER_SIZES) + 1 or 1
+  local rect = layoutFrame(screenFrame, CONTAINER_W, CENTER_SIZES[nextIndex][2], "center")
+  win:setFrame({x = cur.x, y = rect.y, w = cur.w, h = rect.h}, 0)
+end
+
+local function containerForWindow(win)
+  local screenFrame = win:screen():frame()
+  local index = centeredHeightIndex(screenFrame, win:frame())
+  local height = index and CENTER_SIZES[index][2] or CONTAINER_H
+  return layoutFrame(screenFrame, CONTAINER_W, height, "center")
 end
 
 local function closestWidthIndex(ratio)
@@ -136,25 +192,22 @@ local function moveOrCycleWidthInRect(targetSide, rect, sequenceKey)
 end
 
 -- Keybindings (same behaviors, less repetition)
-hs.hotkey.bind(hyper, "return", function() place("center") end) -- centered 0.8w x 0.9h
+hs.hotkey.bind(hyper, "return", function() cycleLayout("center") end) -- centered; repeat to cycle CENTER_SIZES
 hs.hotkey.bind(hyper, "c",      function() centerWithoutResize() end) -- centered in container, keep size
+hs.hotkey.bind(hyper, "up",     cycleHeight) -- cycle centered heights, keeping width and horizontal position
 -- cmd+alt + left/right: same side cycles configured widths; opposite side keeps width
 hs.hotkey.bind(hyper, "left",   function()
   local win = hs.window.focusedWindow(); if not win then return end
-  local max = win:screen():frame()
-  local rect = layoutFrame(max, CONTAINER_W, CONTAINER_H, "center")
-  moveOrCycleWidthInRect("left", rect, "container")
+  moveOrCycleWidthInRect("left", containerForWindow(win), "container")
 end)
 hs.hotkey.bind(hyper, "right",  function()
   local win = hs.window.focusedWindow(); if not win then return end
-  local max = win:screen():frame()
-  local rect = layoutFrame(max, CONTAINER_W, CONTAINER_H, "center")
-  moveOrCycleWidthInRect("right", rect, "container")
+  moveOrCycleWidthInRect("right", containerForWindow(win), "container")
 end)
-hs.hotkey.bind(hyper, "a",      function() place("tl")     end) -- top-left quadrant
-hs.hotkey.bind(hyper, "s",      function() place("tr")     end) -- top-right quadrant
-hs.hotkey.bind(hyper, "z",      function() place("bl")     end) -- bottom-left quadrant
-hs.hotkey.bind(hyper, "x",      function() place("br")     end) -- bottom-right quadrant
+hs.hotkey.bind(hyper, "a",      function() cycleLayout("tl") end) -- top-left quadrant
+hs.hotkey.bind(hyper, "s",      function() cycleLayout("tr") end) -- top-right quadrant
+hs.hotkey.bind(hyper, "z",      function() cycleLayout("bl") end) -- bottom-left quadrant
+hs.hotkey.bind(hyper, "x",      function() cycleLayout("br") end) -- bottom-right quadrant
 
 -- Full-screen grid equivalents on ctrl+option (no container; uses full screen)
 local hyperFull = {"ctrl", "alt"}
