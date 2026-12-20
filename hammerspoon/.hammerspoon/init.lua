@@ -255,6 +255,29 @@ local function moveInContainer(side)
   rememberContainer(win, width, height)
 end
 
+-- Full-screen quadrant. If the window can't shrink to the quadrant and hangs off
+-- the screen, pressing again shifts it fully on screen, aligned to the edges.
+local function placeFullQuadrant(pos)
+  local win = hs.window.focusedWindow()
+  if not win then return end
+
+  local sf = win:screen():frame()
+  local target = layoutFrame(sf, 1.0, 1.0, pos)
+  local cur = win:frame()
+  local overhangs = cur.x < sf.x - 1 or cur.y < sf.y - 1
+    or cur.x + cur.w > sf.x + sf.w + 1 or cur.y + cur.h > sf.y + sf.h + 1
+
+  if overhangs and approxEq(cur.x, target.x, 4) and approxEq(cur.y, target.y, 4) then
+    local function clamp(v, lo, hi) return math.max(lo, math.min(v, hi)) end
+    win:setTopLeft({
+      x = clamp(target.x, sf.x, sf.x + sf.w - cur.w),
+      y = clamp(target.y, sf.y, sf.y + sf.h - cur.h),
+    })
+  else
+    win:setFrame(target, 0)
+  end
+end
+
 -- Keybindings (same behaviors, less repetition)
 hs.hotkey.bind(hyper, "return", function() cycleLayout("center") end) -- centered; repeat to cycle CENTER_SIZES
 hs.hotkey.bind(hyper, "c",      function() centerWithoutResize() end) -- centered in container, keep size
@@ -280,10 +303,10 @@ hs.hotkey.bind(hyperFull, "right",  function()
   local win = hs.window.focusedWindow(); if not win then return end
   moveOrCycleWidthInRect("right", win:screen():frame(), "full")
 end)
-hs.hotkey.bind(hyperFull, "a",      function() place("tl",     1.0, 1.0) end) -- top-left quadrant
-hs.hotkey.bind(hyperFull, "s",      function() place("tr",     1.0, 1.0) end) -- top-right quadrant
-hs.hotkey.bind(hyperFull, "z",      function() place("bl",     1.0, 1.0) end) -- bottom-left quadrant
-hs.hotkey.bind(hyperFull, "x",      function() place("br",     1.0, 1.0) end) -- bottom-right quadrant
+hs.hotkey.bind(hyperFull, "a",      function() placeFullQuadrant("tl") end) -- top-left quadrant
+hs.hotkey.bind(hyperFull, "s",      function() placeFullQuadrant("tr") end) -- top-right quadrant
+hs.hotkey.bind(hyperFull, "z",      function() placeFullQuadrant("bl") end) -- bottom-left quadrant
+hs.hotkey.bind(hyperFull, "x",      function() placeFullQuadrant("br") end) -- bottom-right quadrant
 
 -- Move focused window to previous/next monitor (shift+ctrl+alt + left/right)
 local hyperScreen = {"shift", "ctrl", "alt"}
